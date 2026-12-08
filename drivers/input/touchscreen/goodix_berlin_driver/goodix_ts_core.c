@@ -845,37 +845,57 @@ static ssize_t goodix_ts_fw_bin_info_show(struct device  *dev,
 	return ret;
 }
 
-int game_flag = 0;
+static int game_flag;
 extern int brl_send_cmd(struct goodix_ts_core *cd,
 	struct goodix_ts_cmd *cmd);
+static int edge_mode = 1;
+static int edge_mode_value = 4;
+
+static int goodix_ts_send_game_mode(struct goodix_ts_core *cd)
+{
+	struct goodix_ts_cmd temp_cmd;
+
+	temp_cmd.cmd = 0xC2;
+	temp_cmd.data[0] = game_flag ? 0x01 : 0x00;
+	temp_cmd.len = 5;
+	return brl_send_cmd(cd, &temp_cmd);
+}
+
+/* 0: disabled, 1: portrait, 2: usb in left, 3: usb in right */
+static int goodix_ts_send_edge_mode(struct goodix_ts_core *cd)
+{
+	static const u8 edge_data[] = { 0x1C, 0x1C, 0x9C, 0x5C };
+	struct goodix_ts_cmd temp_cmd;
+	int ret;
+
+	temp_cmd.cmd = (edge_mode && game_flag) ? 0x17 : 0x18;
+	temp_cmd.data[0] = edge_data[edge_mode];
+	temp_cmd.data[1] = 0x40;
+	temp_cmd.len = 6;
+	ret = brl_send_cmd(cd, &temp_cmd);
+	if (ret < 0) {
+		ts_err("send edge mode %d error", edge_mode);
+		return ret;
+	}
+	edge_mode_value = edge_mode ? edge_mode + (game_flag ? 0 : 3) : 0;
+	return 0;
+}
+
 static ssize_t goodix_ts_game_mode_store(struct device  *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct goodix_ts_core *cd = dev_get_drvdata(dev);
-	struct goodix_ts_cmd temp_cmd;
 
 	if (!buf || count <= 0)
 		return -EINVAL;
 
-	if (buf[0] != '0') {
-		temp_cmd.cmd = 0xC2;
-		temp_cmd.data[0] = 0x01;
-		temp_cmd.len = 5;
-		brl_send_cmd(cd, &temp_cmd);
-		ts_info("game mode enable");
-		game_flag = 1;
-	} else {
-		temp_cmd.cmd = 0xC2;
-		temp_cmd.data[0] = 0x00;
-		temp_cmd.len = 5;
-		brl_send_cmd(cd, &temp_cmd);
-		ts_info("game mode disable");
-		game_flag = 0;
-	}
+	game_flag = buf[0] != '0';
+	goodix_ts_send_game_mode(cd);
+	goodix_ts_send_edge_mode(cd);
+	ts_info("game mode %s", game_flag ? "enable" : "disable");
 	return count;
 }
 
-int edge_mode_value = 4;
 static ssize_t goodix_edge_mode_show(struct device  *dev,
 	struct device_attribute *attr, char *buf)
 {
@@ -891,108 +911,15 @@ static ssize_t goodix_ts_edge_mode_store(struct device  *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct goodix_ts_core *cd = dev_get_drvdata(dev);
-	struct goodix_ts_cmd temp_cmd;
-	int ret = 0;
+
 	if (!buf || count <= 0)
 		return -EINVAL;
-	if (buf[0] != '0'){
-		if (game_flag) {
-			ts_info("into game mode edge suppression");
-			if (buf[0] == '1') {//portrait edge suppression
-				temp_cmd.cmd = 0x17;
-				temp_cmd.data[0] = 0x1C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd portrait edge suppression error");
-					return count;
-				}
-				ts_info("portrait edge suppression enable");
-				edge_mode_value = 1;
-			} else if (buf[0] == '2') {//usb in left
-				temp_cmd.cmd = 0x17;
-				temp_cmd.data[0] = 0x9C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd in left error");
-					return count;
-				}
-				ts_info("edge suppression in left enable");
-				edge_mode_value = 2;
-			} else if (buf[0] == '3') {//usb in right
-				temp_cmd.cmd = 0x17;
-				temp_cmd.data[0] = 0x5C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd in right error");
-					return count;
-				}
-				ts_info("edge suppression in right enable");
-				edge_mode_value = 3;
-			} else {
-				ts_info("invalid edge suppression cmd");
-			}
-		}else {
-			ts_info("into no game mode edge suppression");
-			if (buf[0] == '1') {//portrait edge suppression
-				temp_cmd.cmd = 0x18;
-				temp_cmd.data[0] = 0x1C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd portrait edge suppression error");
-					return count;
-				}
-				ts_info("portrait edge suppression enable");
-				edge_mode_value = 4;
-			} else if (buf[0] == '2') {//usb in left
-				temp_cmd.cmd = 0x18;
-				temp_cmd.data[0] = 0x9C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd in left error");
-					return count;
-				}
-				ts_info("edge suppression in left enable");
-				edge_mode_value = 5;
-			} else if (buf[0] == '3') {//usb in right
-				temp_cmd.cmd = 0x18;
-				temp_cmd.data[0] = 0x5C;
-				temp_cmd.data[1] = 0x40;
-				temp_cmd.len = 6;
-				ret = brl_send_cmd(cd, &temp_cmd);
-				if (ret < 0) {
-					ts_err("send cmd in right error");
-					return count;
-				}
-				ts_info("edge suppression in right enable");
-				edge_mode_value = 6;
-			} else {
-				ts_info("invalid edge suppression cmd");
-			}
-
-		}
-	} else {
-		temp_cmd.cmd = 0x18;
-		temp_cmd.data[0] = 0x1C;
-		temp_cmd.data[1] = 0x40;
-		temp_cmd.len = 6;
-		ret = brl_send_cmd(cd, &temp_cmd);
-		if (ret < 0) {
-			ts_err("send cmd disable error");
-			return count;
-		}
-		ts_info("edge suppression disable");
-		edge_mode_value = 0;
+	if (buf[0] < '0' || buf[0] > '3') {
+		ts_info("invalid edge suppression cmd");
+		return count;
 	}
+	edge_mode = buf[0] - '0';
+	goodix_ts_send_edge_mode(cd);
 	return count;
 }
 
@@ -2281,6 +2208,10 @@ out:
 		ts_info("pocket mode disable");
 		pocket_data = 0;
 	}
+	/* The reset drops modes set through sysfs */
+	if (game_flag)
+		goodix_ts_send_game_mode(cd);
+	goodix_ts_send_edge_mode(cd);
 	ts_info("Resume end");
 	return 0;
 }
