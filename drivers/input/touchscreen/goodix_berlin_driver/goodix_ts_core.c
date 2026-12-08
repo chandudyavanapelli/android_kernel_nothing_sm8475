@@ -881,6 +881,12 @@ static int goodix_ts_send_edge_mode(struct goodix_ts_core *cd)
 	return 0;
 }
 
+static ssize_t goodix_ts_game_mode_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", game_flag);
+}
+
 static ssize_t goodix_ts_game_mode_store(struct device  *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -1033,7 +1039,7 @@ static DEVICE_ATTR(die_info, 0440,
 static DEVICE_ATTR(fw_bin_info, 0440,
 		goodix_ts_fw_bin_info_show, NULL);
 static DEVICE_ATTR(game_mode, 0664,
-		NULL, goodix_ts_game_mode_store);
+		goodix_ts_game_mode_show, goodix_ts_game_mode_store);
 static DEVICE_ATTR(edge_mode, 0664,
 		goodix_edge_mode_show, goodix_ts_edge_mode_store);
 static DEVICE_ATTR(power_off_bin_info, 0440,
