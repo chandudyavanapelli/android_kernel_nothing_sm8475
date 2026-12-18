@@ -26,6 +26,7 @@
 #include <linux/delay.h>
 #include <linux/atomic.h>
 #include <linux/input/mt.h>
+#include <linux/mutex.h>
 #include "goodix_ts_core.h"
 
 
@@ -41,15 +42,64 @@
  * @gesture_type: valid gesture type, each bit represent one gesture type
  * @gesture_data: store latest gesture code get from irq event
  * @gesture_ts_cmd: gesture command data
+ * @lock: serializes gesture type updates with suspend and resume
+ * @gesture_mode: ic is in gesture mode with the irq armed as a wake source
  */
 struct gesture_module {
 	atomic_t registered;
 	struct goodix_ts_core *ts_core;
 	struct goodix_ext_module module;
+	struct mutex lock;
+	bool gesture_mode;
 };
 
 static struct gesture_module *gsx_gesture; /*allocated in gesture init module*/
 static bool module_initialized;
+
+static void gsx_enter_gesture_mode(struct gesture_module *gsx)
+{
+	struct goodix_ts_core *cd = gsx->ts_core;
+	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+
+	if (hw_ops->gesture(cd, 0))
+		ts_err("failed enter gesture mode");
+	else
+		ts_info("enter gesture mode, type[0x%02X]", cd->gesture_type);
+
+	hw_ops->irq_enable(cd, true);
+	enable_irq_wake(cd->irq);
+	gsx->gesture_mode = true;
+}
+
+/*
+ * Gestures are usually enabled by userspace after the panel is off, when the
+ * ic is already asleep, so wake it up and enter gesture mode right away.
+ */
+static void gsx_update_gesture_type(struct gesture_module *gsx, u32 type,
+		bool enable)
+{
+	struct goodix_ts_core *cd = gsx->ts_core;
+	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+	bool added;
+
+	mutex_lock(&gsx->lock);
+	added = enable && !(cd->gesture_type & type);
+	if (enable)
+		cd->gesture_type |= type;
+	else
+		cd->gesture_type &= ~type;
+
+	if (atomic_read(&cd->suspended) && cd->gesture_type) {
+		if (!gsx->gesture_mode) {
+			hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+			gsx_enter_gesture_mode(gsx);
+		} else if (added) {
+			hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+			hw_ops->gesture(cd, 0);
+		}
+	}
+	mutex_unlock(&gsx->lock);
+}
 
 static ssize_t gsx_double_type_show(struct goodix_ext_module *module,
 		char *buf)
@@ -84,10 +134,10 @@ static ssize_t gsx_double_type_store(struct goodix_ext_module *module,
 
 	if (buf[0] == '1') {
 		ts_info("enable double tap");
-		gsx->ts_core->gesture_type |= GESTURE_DOUBLE_TAP;
+		gsx_update_gesture_type(gsx, GESTURE_DOUBLE_TAP, true);
 	} else if (buf[0] == '0') {
 		ts_info("disable double tap");
-		gsx->ts_core->gesture_type &= ~GESTURE_DOUBLE_TAP;
+		gsx_update_gesture_type(gsx, GESTURE_DOUBLE_TAP, false);
 	} else
 		ts_err("invalid cmd[%d]", buf[0]);
 
@@ -127,10 +177,10 @@ static ssize_t gsx_single_type_store(struct goodix_ext_module *module,
 
 	if (buf[0] == '1') {
 		ts_info("enable single tap");
-		gsx->ts_core->gesture_type |= GESTURE_SINGLE_TAP;
+		gsx_update_gesture_type(gsx, GESTURE_SINGLE_TAP, true);
 	} else if (buf[0] == '0') {
 		ts_info("disable single tap");
-		gsx->ts_core->gesture_type &= ~GESTURE_SINGLE_TAP;
+		gsx_update_gesture_type(gsx, GESTURE_SINGLE_TAP, false);
 	} else
 		ts_err("invalid cmd[%d]", buf[0]);
 
@@ -170,10 +220,10 @@ static ssize_t gsx_fod_type_store(struct goodix_ext_module *module,
 
 	if (buf[0] == '1') {
 		ts_info("enable fod");
-		gsx->ts_core->gesture_type |= GESTURE_FOD_PRESS;
+		gsx_update_gesture_type(gsx, GESTURE_FOD_PRESS, true);
 	} else if (buf[0] == '0') {
 		ts_info("disable fod");
-		gsx->ts_core->gesture_type &= ~GESTURE_FOD_PRESS;
+		gsx_update_gesture_type(gsx, GESTURE_FOD_PRESS, false);
 	} else
 		ts_err("invalid cmd[%d]", buf[0]);
 
@@ -360,34 +410,35 @@ re_send_ges_cmd:
 static int gsx_gesture_before_suspend(struct goodix_ts_core *cd,
 	struct goodix_ext_module *module)
 {
-	int ret;
-	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+	struct gesture_module *gsx = module->priv_data;
+	int ret = EVT_CONTINUE;
 
-	if (cd->gesture_type == 0)
-		return EVT_CONTINUE;
+	mutex_lock(&gsx->lock);
+	if (cd->gesture_type) {
+		if (!gsx->gesture_mode)
+			gsx_enter_gesture_mode(gsx);
+		ret = EVT_CANCEL_SUSPEND;
+	}
+	mutex_unlock(&gsx->lock);
 
-	ret = hw_ops->gesture(cd, 0);
-	if (ret)
-		ts_err("failed enter gesture mode");
-	else
-		ts_info("enter gesture mode, type[0x%02X]", cd->gesture_type);
-
-	hw_ops->irq_enable(cd, true);
-	enable_irq_wake(cd->irq);
-
-	return EVT_CANCEL_SUSPEND;
+	return ret;
 }
 
 static int gsx_gesture_before_resume(struct goodix_ts_core *cd,
 	struct goodix_ext_module *module)
 {
-	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+	struct gesture_module *gsx = module->priv_data;
 
-	if (cd->gesture_type == 0)
+	mutex_lock(&gsx->lock);
+	if (!gsx->gesture_mode) {
+		mutex_unlock(&gsx->lock);
 		return EVT_CONTINUE;
+	}
 
+	gsx->gesture_mode = false;
 	disable_irq_wake(cd->irq);
-	hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+	cd->hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+	mutex_unlock(&gsx->lock);
 
 	return EVT_CANCEL_RESUME;
 }
@@ -415,6 +466,7 @@ int gesture_module_init(void)
 	gsx_gesture->module.priority = EXTMOD_PRIO_GESTURE;
 	gsx_gesture->module.name = "Goodix_gsx_gesture";
 	gsx_gesture->module.priv_data = gsx_gesture;
+	mutex_init(&gsx_gesture->lock);
 
 	atomic_set(&gsx_gesture->registered, 0);
 
