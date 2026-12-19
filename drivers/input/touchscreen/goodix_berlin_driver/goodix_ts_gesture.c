@@ -81,6 +81,26 @@ static void gsx_report_fod_up(struct goodix_ts_core *cd)
 	sysfs_notify(&cd->pdev->dev.kobj, NULL, "fp_state");
 }
 
+static void gsx_exit_gesture_mode(struct gesture_module *gsx)
+{
+	struct goodix_ts_core *cd = gsx->ts_core;
+	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
+
+	disable_irq_wake(cd->irq);
+	hw_ops->irq_enable(cd, false);
+	gsx->gesture_mode = false;
+
+	/* The sleeping ic cannot report FOD-UP, so release a held finger. */
+	if (cd->gesture_up_flag)
+		gsx_report_fod_up(cd);
+
+	hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+	if (cd->board_data.sleep_enable)
+		hw_ops->suspend(cd);
+	else
+		goodix_ts_power_off(cd);
+}
+
 /*
  * Gestures are usually enabled by userspace after the panel is off, when the
  * ic is already asleep, so wake it up and enter gesture mode right away.
@@ -99,8 +119,11 @@ static void gsx_update_gesture_type(struct gesture_module *gsx, u32 type,
 	else
 		cd->gesture_type &= ~type;
 
-	if (atomic_read(&cd->suspended) && cd->gesture_type) {
-		if (!gsx->gesture_mode) {
+	if (atomic_read(&cd->suspended)) {
+		if (!cd->gesture_type) {
+			if (gsx->gesture_mode)
+				gsx_exit_gesture_mode(gsx);
+		} else if (!gsx->gesture_mode) {
 			hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
 			gsx_enter_gesture_mode(gsx);
 		} else if (added) {

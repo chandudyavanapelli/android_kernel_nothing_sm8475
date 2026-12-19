@@ -670,6 +670,7 @@ int goodix_unregister_ext_module(struct goodix_ext_module *module);
  * return 0 on success, otherwise return < 0
  */
 int goodix_ts_blocking_notify(enum ts_notify_event evt, void *v);
+int goodix_ts_power_off(struct goodix_ts_core *cd);
 struct kobj_type *goodix_get_default_ktype(void);
 struct kobject *goodix_get_default_kobj(void);
 
