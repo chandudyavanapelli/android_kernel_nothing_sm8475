@@ -71,6 +71,16 @@ static void gsx_enter_gesture_mode(struct gesture_module *gsx)
 	gsx->gesture_mode = true;
 }
 
+static void gsx_report_fod_up(struct goodix_ts_core *cd)
+{
+	input_report_key(cd->input_dev, KEY_FINGER, 0);
+	input_mt_slot(cd->input_dev, 0);
+	input_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, 0);
+	input_sync(cd->input_dev);
+	cd->gesture_up_flag = 0;
+	sysfs_notify(&cd->pdev->dev.kobj, NULL, "fp_state");
+}
+
 /*
  * Gestures are usually enabled by userspace after the panel is off, when the
  * ic is already asleep, so wake it up and enter gesture mode right away.
@@ -370,18 +380,10 @@ static int gsx_gesture_ist(struct goodix_ts_core *cd,
 		}
 		break;
 	case GOODIX_GESTURE_FOD_UP:
-		if (cd->gesture_type & GESTURE_FOD_PRESS) {
+		if ((cd->gesture_type & GESTURE_FOD_PRESS) ||
+				cd->gesture_up_flag) {
 			ts_info("get FOD-UP gesture");
-			// fodx = le16_to_cpup((__le16 *)gs_event.gesture_data);
-			// fody = le16_to_cpup((__le16 *)(gs_event.gesture_data + 2));
-			// overlay_area = gs_event.gesture_data[4];
-			input_report_key(cd->input_dev, KEY_FINGER, 0);
-			input_mt_slot(cd->input_dev, 0);
-			input_mt_report_slot_state(cd->input_dev,
-					MT_TOOL_FINGER, 0);
-			input_sync(cd->input_dev);
-			core->gesture_up_flag = 0;
-                        sysfs_notify(&cd->pdev->dev.kobj, NULL, "fp_state");
+			gsx_report_fod_up(cd);
 		} else {
 			ts_debug("not enable FOD-UP");
 		}
