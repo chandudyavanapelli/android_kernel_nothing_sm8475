@@ -1,4 +1,9 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_pkg//pkg:install.bzl", "pkg_install")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//build/kernel/kleaf:hermetic_tools.bzl", "hermetic_genrule")
+load("//build/kernel/kleaf:kernel.bzl", "ddk_uapi_headers")
 
 _target = "waipio_perf"
 
@@ -50,7 +55,62 @@ _ext_modules = [
     "qcom/opensource/wlan/qcacld-3.0:{}_qca_cld_qca6490",
 ]
 
+_techpack_uapi_headers = {
+    # keep sorted
+    "audio": ("qcom/opensource/audio-kernel:audio_uapi_headers", "include/uapi/audio"),
+    "display": ("qcom/opensource/display-drivers:uapi_headers", "include/uapi"),
+    "ipa": ("qcom/opensource/dataipa:dataipa_uapi_headers", "include/uapi"),
+}
+
+def _define_pong_uapi_headers():
+    techpack_archives = []
+    for name, (src, prefix) in _techpack_uapi_headers.items():
+        ddk_uapi_headers(
+            name = "pong_{}_uapi_headers".format(name),
+            srcs = [_modules_root + src],
+            out = "{}-uapi-headers.tar.gz".format(name),
+            kernel_build = ":{}".format(_target),
+            strip_prefix = prefix,
+        )
+        techpack_archives.append(":pong_{}_uapi_headers".format(name))
+
+    hermetic_genrule(
+        name = "pong_merged_uapi_headers",
+        srcs = [":{}_merged_kernel_uapi_headers".format(_target)] + techpack_archives,
+        outs = ["pong_kernel-uapi-headers.tar.gz"],
+        cmd = """
+            mkdir -p intermediate_dir
+            for file in $(SRCS)
+            do
+            tar xf $$file -C intermediate_dir
+            done
+            tar czf $(OUTS) -C intermediate_dir usr/
+            rm -rf intermediate_dir
+        """,
+    )
+
+    copy_file(
+        name = "pong_uapi_headers",
+        src = ":pong_merged_uapi_headers",
+        out = "pong/uapi_headers/kernel-uapi-headers.tar.gz",
+    )
+
+    pkg_files(
+        name = "pong_uapi_headers_dist_files",
+        srcs = [":pong_uapi_headers"],
+        strip_prefix = strip_prefix.files_only(),
+        visibility = ["//visibility:private"],
+    )
+
+    pkg_install(
+        name = "pong_uapi_headers_dist",
+        srcs = [":pong_uapi_headers_dist_files"],
+        destdir = "out/msm-kernel-pong/dist",
+    )
+
 def define_pong():
+    _define_pong_uapi_headers()
+
     copy_to_dist_dir(
         name = "pong_dist",
         data = [
