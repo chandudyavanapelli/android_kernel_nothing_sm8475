@@ -102,6 +102,8 @@ struct scalar_param_msg {
 	uint32_t val;
 };
 
+#define CPU_PRIME_ISOLATE 7
+
 enum common_ev_idx {
 	INST_IDX,
 	CYC_IDX,
@@ -1659,6 +1661,22 @@ memlat_unlock:
 	return ret;
 }
 #endif
+
+#if IS_ENABLED(CONFIG_QCOM_PRIME_CORE_ONLINE_HELPER)
+static bool memlat_defer_online(void)
+{
+	unsigned int cpu;
+	for_each_possible_cpu(cpu) {
+		if (!cpumask_test_cpu(cpu, cpu_online_mask)) {
+			pr_info("qcom-memlat:cpu %u is not online, Defer\n", cpu);
+			if (CPU_PRIME_ISOLATE == cpu)
+				return true;
+		}
+	}
+	return false;
+}
+#endif
+
 #define INST_EV		0x08
 #define CYC_EV		0x11
 static int memlat_dev_probe(struct platform_device *pdev)
@@ -1679,6 +1697,12 @@ static int memlat_dev_probe(struct platform_device *pdev)
 			return ret;
 		dev_err(dev, "Error getting scmi_dev ret = %d\n", ret);
 	}
+#endif
+
+#if IS_ENABLED(CONFIG_QCOM_PRIME_CORE_ONLINE_HELPER)
+	/* memlat failed when CPU7 offline */
+	if (memlat_defer_online())
+		return -EPROBE_DEFER;
 #endif
 
 	dev_data = devm_kzalloc(dev, sizeof(*dev_data), GFP_KERNEL);
