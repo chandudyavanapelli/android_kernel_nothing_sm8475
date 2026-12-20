@@ -38,6 +38,7 @@ load(
     "get_kunit_modules_list",
 )
 load(":msm_platforms.bzl", "define_msm_platforms")
+load(":pong.bzl", "define_pong")
 
 package(
     default_visibility = [
@@ -701,6 +702,8 @@ define_consolidate()
 define_consolidate_16k()
 
 define_msm_platforms()
+
+define_pong()
 
 _ROCKPI4_MODULE_OUTS = [
     # keep sorted
