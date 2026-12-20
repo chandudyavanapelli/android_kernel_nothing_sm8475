@@ -14,6 +14,12 @@ config PINCTRL_MSM
 	select IRQ_DOMAIN_HIERARCHY
 	select IRQ_FASTEOI_HIERARCHY_HANDLERS
 
+config PINCTRL_MSM_S2IDLE_DUMP
+	bool "Qualcomm Pinctrl RBS Dump"
+	depends on PINCTRL_MSM && DEBUG_FS
+	help
+	  Say yes here to enable gpio dump during s2idle.
+
 source "drivers/pinctrl/qcom/Kconfig.msm"
 
 config PINCTRL_QCOM_SPMI_PMIC
