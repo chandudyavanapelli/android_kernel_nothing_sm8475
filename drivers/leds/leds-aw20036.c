@@ -1232,9 +1232,12 @@ static ssize_t aw20036_operating_mode_store(struct device *dev,
 		}
 	}else if(val ==2){/*stand-by*/
 		if(aw20036->operating_mode ==0){
-			aw20036_hw_reinit(aw20036);
 			aw20036_hw_reset(aw20036);
+			aw20036_led_init(aw20036);
+			aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
+			aw20036_i2c_write(aw20036, 0x01, 0x80);
 			aw20036->operating_mode =2;
+			atomic_set(&aw20036->hw_init, 0);
 		}else if(aw20036->operating_mode ==1){
 			aw20036_hw_reinit(aw20036);
 			aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
