@@ -845,6 +845,7 @@ static ssize_t goodix_ts_fw_bin_info_show(struct device  *dev,
 	return ret;
 }
 
+static DEFINE_MUTEX(goodix_mode_lock);
 static int game_flag;
 extern int brl_send_cmd(struct goodix_ts_core *cd,
 	struct goodix_ts_cmd *cmd);
@@ -881,6 +882,18 @@ static int goodix_ts_send_edge_mode(struct goodix_ts_core *cd)
 	return 0;
 }
 
+static void goodix_ts_restore_modes(struct goodix_ts_core *cd)
+{
+	if (atomic_read(&cd->suspended))
+		return;
+
+	mutex_lock(&goodix_mode_lock);
+	if (game_flag)
+		goodix_ts_send_game_mode(cd);
+	goodix_ts_send_edge_mode(cd);
+	mutex_unlock(&goodix_mode_lock);
+}
+
 static ssize_t goodix_ts_game_mode_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -895,9 +908,11 @@ static ssize_t goodix_ts_game_mode_store(struct device  *dev,
 	if (!buf || count <= 0)
 		return -EINVAL;
 
+	mutex_lock(&goodix_mode_lock);
 	game_flag = buf[0] != '0';
 	goodix_ts_send_game_mode(cd);
 	goodix_ts_send_edge_mode(cd);
+	mutex_unlock(&goodix_mode_lock);
 	ts_info("game mode %s", game_flag ? "enable" : "disable");
 	return count;
 }
@@ -924,8 +939,10 @@ static ssize_t goodix_ts_edge_mode_store(struct device  *dev,
 		ts_info("invalid edge suppression cmd");
 		return count;
 	}
+	mutex_lock(&goodix_mode_lock);
 	edge_mode = buf[0] - '0';
 	goodix_ts_send_edge_mode(cd);
+	mutex_unlock(&goodix_mode_lock);
 	return count;
 }
 
@@ -1494,9 +1511,11 @@ static int goodix_ts_request_handle(struct goodix_ts_core *cd,
 
 	if (ts_event->request_code == REQUEST_TYPE_CONFIG)
 		ret = goodix_send_ic_config(cd, CONFIG_TYPE_NORMAL);
-	else if (ts_event->request_code == REQUEST_TYPE_RESET)
+	else if (ts_event->request_code == REQUEST_TYPE_RESET) {
 		ret = hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
-	else
+		if (!ret)
+			goodix_ts_restore_modes(cd);
+	} else
 		ts_info("can not handle request type 0x%x",
 			  ts_event->request_code);
 	if (ret)
@@ -1924,6 +1943,7 @@ static void goodix_ts_esd_work(struct work_struct *work)
 			goodix_ts_power_off(cd);
 			usleep_range(5000, 5100);
 			goodix_ts_power_on(cd);
+			goodix_ts_restore_modes(cd);
 		}
 	} else 
 		return;
@@ -2209,15 +2229,13 @@ out:
 		ret = brl_send_cmd(cd, &temp_cmd);
 		if (ret < 0) {
 			ts_err("send cmd pocket mode error");
-			return 0;
+		} else {
+			ts_info("pocket mode disable");
+			pocket_data = 0;
 		}
-		ts_info("pocket mode disable");
-		pocket_data = 0;
 	}
 	/* The reset drops modes set through sysfs */
-	if (game_flag)
-		goodix_ts_send_game_mode(cd);
-	goodix_ts_send_edge_mode(cd);
+	goodix_ts_restore_modes(cd);
 	ts_info("Resume end");
 	return 0;
 }
