@@ -515,6 +515,7 @@ struct goodix_ts_core {
 	struct regulator *iovdd;
 	u32 gesture_type;
 	u32 gesture_up_flag;
+	struct mutex pm_lock;
 	u16 gesture_x;
 	u16 gesture_y;
 	u8 fw_vid[4];

@@ -112,6 +112,7 @@ static void gsx_update_gesture_type(struct gesture_module *gsx, u32 type,
 	const struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
 	bool added;
 
+	mutex_lock(&cd->pm_lock);
 	mutex_lock(&gsx->lock);
 	added = enable && !(cd->gesture_type & type);
 	if (enable)
@@ -132,6 +133,7 @@ static void gsx_update_gesture_type(struct gesture_module *gsx, u32 type,
 		}
 	}
 	mutex_unlock(&gsx->lock);
+	mutex_unlock(&cd->pm_lock);
 }
 
 static ssize_t gsx_double_type_show(struct goodix_ext_module *module,

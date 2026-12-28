@@ -2079,9 +2079,12 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
 	int ret;
 
+	mutex_lock(&core_data->pm_lock);
 	if (core_data->init_stage < CORE_INIT_STAGE2 ||
-			atomic_read(&core_data->suspended))
+			atomic_read(&core_data->suspended)) {
+		mutex_unlock(&core_data->pm_lock);
 		return 0;
+	}
 
 	ts_info("Suspend start");
 	atomic_set(&core_data->suspended, 1);
@@ -2143,6 +2146,7 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 out:
 	goodix_ts_release_connects(core_data);
 	ts_info("Suspend end");
+	mutex_unlock(&core_data->pm_lock);
 	return 0;
 }
 
@@ -2158,9 +2162,12 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	struct goodix_ts_cmd temp_cmd;
 	int ret;
 
+	mutex_lock(&core_data->pm_lock);
 	if (core_data->init_stage < CORE_INIT_STAGE2 ||
-			!atomic_read(&core_data->suspended))
+			!atomic_read(&core_data->suspended)) {
+		mutex_unlock(&core_data->pm_lock);
 		return 0;
+	}
 
 	ts_info("Resume start");
 	atomic_set(&core_data->suspended, 0);
@@ -2237,6 +2244,7 @@ out:
 	/* The reset drops modes set through sysfs */
 	goodix_ts_restore_modes(cd);
 	ts_info("Resume end");
+	mutex_unlock(&core_data->pm_lock);
 	return 0;
 }
 
@@ -2763,6 +2771,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	goodix_core_module_init();
 	/* touch core layer is a platform driver */
 	core_data->pdev = pdev;
+	mutex_init(&core_data->pm_lock);
 	core_data->bus = bus_interface;
 	platform_set_drvdata(pdev, core_data);
 
