@@ -279,6 +279,7 @@ static void aw20036_brightness_work(struct work_struct *work)
 	if (aw20036->cdev.brightness > aw20036->cdev.max_brightness)
 		aw20036->cdev.brightness = aw20036->cdev.max_brightness;
 
+	mutex_lock(&aw20036->hw_lock);
 	if (aw20036->cdev.brightness) {
 		aw20036_i2c_write(aw20036, 0xF0, 0xC0);
 		aw20036_i2c_write(aw20036, 0x01, 0x00);
@@ -290,6 +291,7 @@ static void aw20036_brightness_work(struct work_struct *work)
 		aw20036_i2c_write(aw20036, 0xF0, 0xC0);
 		aw20036_i2c_write(aw20036, 0x01, 0x80);
 	}
+	mutex_unlock(&aw20036->hw_lock);
 }
 
 static void aw20036_set_brightness(struct led_classdev *cdev,
@@ -999,12 +1001,14 @@ static ssize_t aw20036_single_brightness_store(struct device *dev,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct aw20036 *aw20036 = container_of(led_cdev, struct aw20036, cdev);
 
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_hw_reinit(aw20036);
 
 	if (sscanf(buf, "%d %d", &databuf[0], &databuf[1]) == 2) {
 		aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 		aw20036_i2c_write(aw20036, databuf[0], databuf[1]);
 	}
+	mutex_unlock(&aw20036->hw_lock);
 	return len;
 }
 
@@ -1022,6 +1026,7 @@ static ssize_t aw20036_all_white_brightness_store(struct device *dev,
 	sscanf(buf, "%d", &val);
 	pr_info("%s: %d\n", __func__, val);
 
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_hw_reinit(aw20036);
 
 	for (i = 0; i < 13; i ++) {data_1[i] = val;}
@@ -1030,6 +1035,7 @@ static ssize_t aw20036_all_white_brightness_store(struct device *dev,
 	aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 	aw20036_i2c_write_block(aw20036, 0x00, 13, data_1); /*led(0-12)*/
 	aw20036_i2c_write_block(aw20036, 0x0E, 22, data_2); /*led(14-35)*/
+	mutex_unlock(&aw20036->hw_lock);
 
 	return len;
 }
@@ -1090,6 +1096,7 @@ static ssize_t aw20036_frame_brightness_store(struct device *dev,
 
 	pm_stay_awake(aw20036->dev);
 
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_hw_reinit(aw20036);
 
 	frame_num = 0;
@@ -1186,6 +1193,7 @@ static ssize_t aw20036_frame_brightness_store(struct device *dev,
 	aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 	aw20036_i2c_write_block(aw20036, 0x00, 13, brightness_1); /*led(0-12)*/
 	aw20036_i2c_write_block(aw20036, 0x0E, 22, brightness_2); /*led(14-35)*/
+	mutex_unlock(&aw20036->hw_lock);
 	pm_relax(aw20036->dev);
 
 	return len;
@@ -1212,6 +1220,7 @@ static ssize_t aw20036_operating_mode_store(struct device *dev,
 
 	pr_info("%s: var %d mode %d\n", __func__, val, aw20036->operating_mode);
 
+	mutex_lock(&aw20036->hw_lock);
 	if(val ==1){/*active*/
 		if(aw20036->operating_mode ==0){
 			aw20036_hw_reset(aw20036);
@@ -1248,6 +1257,7 @@ static ssize_t aw20036_operating_mode_store(struct device *dev,
 		aw20036->operating_mode =0;
 		atomic_set(&aw20036->hw_init, 0);
 	}
+	mutex_unlock(&aw20036->hw_lock);
 	return len;
 }
 
@@ -1274,6 +1284,7 @@ static ssize_t aw20036_hwid_store(struct device *dev,
 	}
 	memset(hw_ver, 0, sizeof(hw_ver));
 	strcpy(hw_ver, buf);
+	mutex_lock(&aw20036->hw_lock);
 	if(strncmp(hw_ver, "T0", 2) == 0){
 		pr_info("%s: hwid is T0\n", __func__);
 		aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE1);
@@ -1293,6 +1304,7 @@ static ssize_t aw20036_hwid_store(struct device *dev,
 		aw20036_i2c_write(aw20036, 0x18, 0x21);
 		aw20036_i2c_write(aw20036, 0x1D, 0x1B);
 	}
+	mutex_unlock(&aw20036->hw_lock);
 
 	return len;
 }
@@ -1320,6 +1332,7 @@ static ssize_t aw20036_dev_color_store(struct device *dev,
 	}
 	memset(dev_color, 0, sizeof(dev_color));
 	strcpy(dev_color, buf);
+	mutex_lock(&aw20036->hw_lock);
 	if(strncmp(dev_color, "gray", 4) == 0){
 		pr_info("%s: device color is gray\n", __func__);
 		aw20036_imax_cfg(aw20036, 0x05);
@@ -1327,6 +1340,7 @@ static ssize_t aw20036_dev_color_store(struct device *dev,
 		pr_info("%s: device color is white\n", __func__);
 		aw20036_imax_cfg(aw20036, 0x05);
 	}
+	mutex_unlock(&aw20036->hw_lock);
 
 	return len;
 }
@@ -1465,7 +1479,9 @@ static ssize_t aw20036_factory_test_store(struct device *dev,
 
 	pr_info("%s\n", __func__);
 
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_hw_reinit(aw20036);
+	mutex_unlock(&aw20036->hw_lock);
 
 	if (sscanf(buf, "%d %d", &state, &id) == 2){
 		pr_info("%s state:%d, id:%d\n", __func__, state, id);
@@ -1477,10 +1493,12 @@ static ssize_t aw20036_factory_test_store(struct device *dev,
 			}else if(state == 0){
 				aw20036->vip_notification = 0;
 				cancel_work_sync(&aw20036->vip_notification_work);
+				mutex_lock(&aw20036->hw_lock);
 				aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
 				aw20036_i2c_write(aw20036, REG_PATE, 0x00); //set pattern disable
 				aw20036_i2c_write(aw20036, REG_PATGO, 0x00); //set run disable
 				aw20036_i2c_write_bits(aw20036, REG_GCCR, BIT_ALLON_MASK, BIT_GCR_ALLON_ENABLE);
+				mutex_unlock(&aw20036->hw_lock);
 				pr_info("%s state:%d end\n", __func__, state);
 			}
 		}
@@ -1645,25 +1663,33 @@ static void aw20036_vip_notification_work(struct work_struct *work)
 		pat2_0[10] = 0;
 	}
 	//step b
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
 	aw20036_i2c_write_bits(aw20036, REG_GCCR, BIT_ALLON_MASK, BIT_GCR_ALLON_DISABLE);//close all
 	aw20036_i2c_write_block(aw20036, REG_LEDON0, 6, allON);
+	mutex_unlock(&aw20036->hw_lock);
 
 	if(aw20036->vip_notification == 0)
 		goto end;
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_breath_pattern_0(aw20036, breath_effect[aw20036->vip_notification_id].pat0);
+	mutex_unlock(&aw20036->hw_lock);
 	for(i = 0; i< 500 ; i++){
 		if(aw20036->vip_notification == 0)
 			goto end;
 		usleep_range(2000, 2000);
 	}
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_breath_pattern_1(aw20036,  breath_effect[aw20036->vip_notification_id].pat1);
+	mutex_unlock(&aw20036->hw_lock);
 	for(i = 0; i < 500 ; i++){
 		if(aw20036->vip_notification == 0)
 			goto end;
 		usleep_range(2000, 2000);
 	}
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_breath_pattern_2(aw20036,  breath_effect[aw20036->vip_notification_id].pat2);
+	mutex_unlock(&aw20036->hw_lock);
 end:
 	pm_relax(aw20036->dev);
 }
@@ -1742,9 +1768,11 @@ static void aw20036_leds_effect_work(struct work_struct *work)
 						pr_info("%s break 1-0\n", __func__);
 						break;
 					}
+					mutex_lock(&aw20036->hw_lock);
 					aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 					aw20036_i2c_write_block(aw20036, 0x00, 13, brightness_1); /*led(0-12)*/
 					aw20036_i2c_write_block(aw20036, 0x0E, 22, brightness_2); /*led(14-35)*/
+					mutex_unlock(&aw20036->hw_lock);
 					if(aw20036->stream_mode ==0){
 						pr_info("%s break 1-1\n", __func__);
 						break;
@@ -1782,9 +1810,11 @@ static void aw20036_leds_effect_work(struct work_struct *work)
 						pr_info("%s break 2-0\n", __func__);
 						break;
 					}
+					mutex_lock(&aw20036->hw_lock);
 					aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 					aw20036_i2c_write_block(aw20036, 0x00, 13, brightness_1); /*led(0-12)*/
 					aw20036_i2c_write_block(aw20036, 0x0E, 22, brightness_2); /*led(14-35)*/
+					mutex_unlock(&aw20036->hw_lock);
 					if(aw20036->stream_mode ==0){
 						pr_info("%s break 2-1\n", __func__);
 						break;
@@ -1828,9 +1858,11 @@ static void aw20036_leds_effect_work(struct work_struct *work)
 
 	memset(brightness_1, 0, 13);
 	memset(brightness_2, 0, 22);
+	mutex_lock(&aw20036->hw_lock);
 	aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE2);
 	aw20036_i2c_write_block(aw20036, 0x00, 13, brightness_1); /*led(0-12)*/
 	aw20036_i2c_write_block(aw20036, 0x0E, 22, brightness_2); /*led(14-35)*/
+	mutex_unlock(&aw20036->hw_lock);
 
 	ev_happen = 1;
 	ev_code = '1';
@@ -1997,12 +2029,14 @@ long aw20036_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				return -EFAULT;
 			}
 			pr_info("%s %d \n", __func__, buf);
+			mutex_lock(&aw20036->hw_lock);
 			aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
 			if(buf == 0){
 				aw20036_i2c_write_block(aw20036, 0x83, 4, data0);
 			}else if(buf == 1){
 				aw20036_i2c_write_block(aw20036, 0x83, 4, data1);
 			}
+			mutex_unlock(&aw20036->hw_lock);
 			break;
 		default:
 			pr_info("%s:No match Mode.\n", __func__);
@@ -2060,6 +2094,7 @@ static int aw20036_i2c_probe(struct i2c_client *i2c,
 	i2c_set_clientdata(i2c, aw20036);
 
 	mutex_init(&aw20036->cfg_lock);
+	mutex_init(&aw20036->hw_lock);
 
 	/* aw20036 rst & int */
 	if (np) {
