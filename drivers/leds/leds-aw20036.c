@@ -1472,8 +1472,8 @@ static ssize_t aw20036_factory_test_store(struct device *dev,
 		if(aw20036->vip_notification != state){
 			if(state == 1){
 				aw20036->vip_notification_id = id;
-				queue_work(aw20036->leds_workqueue, &aw20036->vip_notification_work);
 				aw20036->vip_notification = 1;
+				queue_work(aw20036->leds_workqueue, &aw20036->vip_notification_work);
 			}else if(state == 0){
 				aw20036->vip_notification = 0;
 				cancel_work_sync(&aw20036->vip_notification_work);
