@@ -25,7 +25,6 @@
 #include <linux/interrupt.h>
 #include <linux/debugfs.h>
 #include <linux/miscdevice.h>
-#include <linux/completion.h>
 #include <linux/mman.h>
 #include <linux/poll.h>
 #include <asm/uaccess.h>
@@ -1472,16 +1471,12 @@ static ssize_t aw20036_factory_test_store(struct device *dev,
 		pr_info("%s state:%d, id:%d\n", __func__, state, id);
 		if(aw20036->vip_notification != state){
 			if(state == 1){
-				atomic_set(&aw20036->breath_config, 0);
 				aw20036->vip_notification_id = id;
 				queue_work(aw20036->leds_workqueue, &aw20036->vip_notification_work);
 				aw20036->vip_notification = 1;
 			}else if(state == 0){
 				aw20036->vip_notification = 0;
-				if(atomic_read(&aw20036->breath_config) ==0){
-					pr_info("%s breath_config 0\n", __func__);
-					wait_for_completion(&aw20036->completion);
-				}
+				cancel_work_sync(&aw20036->vip_notification_work);
 				aw20036_reg_page_cfg(aw20036, AW20036_REG_PAGE0);
 				aw20036_i2c_write(aw20036, REG_PATE, 0x00); //set pattern disable
 				aw20036_i2c_write(aw20036, REG_PATGO, 0x00); //set run disable
@@ -1643,12 +1638,6 @@ static void aw20036_vip_notification_work(struct work_struct *work)
 	pm_stay_awake(aw20036->dev);
 	if(aw20036->vip_notification_id > (sizeof(breath_effect)/sizeof(breath_effect[0])-1)){
 		pr_info("%s not support this vip notification", __func__);
-		if(aw20036->vip_notification == 0){
-			complete(&aw20036->completion);
-		}else{
-			atomic_set(&aw20036->breath_config, 1);
-			pr_info("%s end", __func__);
-		}
 		goto end;
 	}
 	if(strncmp(hw_ver, "T0", 2) == 0){
@@ -1660,33 +1649,21 @@ static void aw20036_vip_notification_work(struct work_struct *work)
 	aw20036_i2c_write_bits(aw20036, REG_GCCR, BIT_ALLON_MASK, BIT_GCR_ALLON_DISABLE);//close all
 	aw20036_i2c_write_block(aw20036, REG_LEDON0, 6, allON);
 
-	if(aw20036->vip_notification == 0){
-		complete(&aw20036->completion);
+	if(aw20036->vip_notification == 0)
 		goto end;
-	}
 	aw20036_breath_pattern_0(aw20036, breath_effect[aw20036->vip_notification_id].pat0);
 	for(i = 0; i< 500 ; i++){
-		if(aw20036->vip_notification == 0){
-			complete(&aw20036->completion);
+		if(aw20036->vip_notification == 0)
 			goto end;
-		}
 		usleep_range(2000, 2000);
 	}
 	aw20036_breath_pattern_1(aw20036,  breath_effect[aw20036->vip_notification_id].pat1);
 	for(i = 0; i < 500 ; i++){
-		if(aw20036->vip_notification == 0){
-			complete(&aw20036->completion);
+		if(aw20036->vip_notification == 0)
 			goto end;
-		}
 		usleep_range(2000, 2000);
 	}
 	aw20036_breath_pattern_2(aw20036,  breath_effect[aw20036->vip_notification_id].pat2);
-	if(aw20036->vip_notification == 0){
-		complete(&aw20036->completion);
-	}else{
-		atomic_set(&aw20036->breath_config, 1);
-		pr_info("%s complete ", __func__);
-	}
 end:
 	pm_relax(aw20036->dev);
 }
@@ -2193,8 +2170,6 @@ static int aw20036_i2c_probe(struct i2c_client *i2c,
 		INIT_WORK(&aw20036->vip_notification_work, aw20036_vip_notification_work);
 		INIT_WORK(&aw20036->leds_effect_work, aw20036_leds_effect_work);
 	}
-
-	init_completion(&aw20036->completion);
 
 	ret = misc_register(&led_strips_dev);
 	if (ret) {

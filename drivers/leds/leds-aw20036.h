@@ -248,9 +248,6 @@ struct aw20036 {
 
 	unsigned int rgbcolor;
 
-	struct completion completion;
-	atomic_t  breath_config;
-
 	struct mmap_buf_format *start_buf;
 	struct mmap_buf_format *curr_buf;
 
